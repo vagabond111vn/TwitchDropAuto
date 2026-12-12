@@ -1,0 +1,12 @@
+services:
+  dropqueue:
+    build: .
+    image: dropqueue:latest
+    container_name: dropqueue
+    restart: always
+    ports:
+      - "0.0.0.0:7900:6210"
+    environment:
+      - TZ=Asia/Bangkok
+    volumes:
+      - ./data:/app/data

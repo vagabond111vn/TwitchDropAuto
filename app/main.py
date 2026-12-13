@@ -11,7 +11,7 @@ DEF={"linked_only":False,"claim_points":False,"discord_url":"","tg_token":"","tg
 class Core:
     def __init__(s):
         s.db=DB();s.tw=Twitch();s.logs=deque(maxlen=500);s.ws=set();s.camps=[];s.ch=None;s.cur=None;s.paused=False;s.pending=None;s.ptask=None
-        s.wake=asyncio.Event();s.next_ref=0;s.last_ref=None;s.status="Khởi động";s.user=None;s.cfg=dict(DEF);s.reselect=True;s.next_val=0;s.cl=set();s.warned=set();s.refreshing=False;s.bad={}
+        s.wake=asyncio.Event();s.next_ref=0;s.next_link=0;s.last_ref=None;s.status="Khởi động";s.user=None;s.cfg=dict(DEF);s.reselect=True;s.next_val=0;s.cl=set();s.warned=set();s.refreshing=False;s.bad={}
     async def start(s):
         os.makedirs(DATA,exist_ok=True);await s.db.open(os.path.join(DATA,"dropqueue.db"));await s.tw.start()
         s.cfg.update(await s.db.get("settings",{}))
@@ -101,8 +101,11 @@ class Core:
             for gid in info:
                 if gid not in sel and s.mt(e,gid,names[gid]):sel.append(gid)
         npri=len(sel)
-        sel+=sorted([g for g in info if g not in sel],key=lambda g:min(c["end"] for c,_ in info[g]))
-        return sel,info,npri
+        rest=[g for g in info if g not in sel];end=lambda g:min(c["end"] for c,_ in info[g])
+        sel+=sorted([g for g in rest if any(c["linked"] for c,_ in info[g])],key=end)
+        nlinked=len(sel)
+        sel+=sorted([g for g in rest if not any(c["linked"] for c,_ in info[g])],key=end)
+        return sel,info,npri,nlinked
     async def refresh(s):
         s.refreshing=True;s.status="Đang tải chiến dịch";await s.push()
         try:
@@ -130,7 +133,7 @@ class Core:
         try:st=await s.tw.claim(d["claim_id"])
         except Exception as e:st="";s.log(f"Claim lỗi {d['name']}: {e}","warn")
         if not st:return
-        if st=="NOT_CONNECTED" or(not c["linked"] and c["link_url"] and st!="DROP_INSTANCE_ALREADY_CLAIMED"):
+        if st=="NOT_CONNECTED":
             if d["id"] not in s.warned:s.warned.add(d["id"]);s.log(f"Chưa nhận được {d['name']} ({c['game']['name']}): chưa liên kết tài khoản game","warn")
             return
         if d["id"] in s.warned:s.warned.discard(d["id"])
@@ -139,6 +142,21 @@ class Core:
         s.cl.add(d["id"]);d["claimed"]=True;r=", ".join(d["rewards"]) or d["name"]
         await s.db.run("insert or ignore into history values(?,?,?,?,?,?)",(d["id"],r,c["game"]["name"],c["name"],d["image"],now().isoformat()))
         s.log(f"Đã nhận: {r} ({c['game']['name']})");await s.notify("claim",f"✅ Đã nhận drop: {r} — {c['game']['name']}")
+    async def links(s):
+        ids=[c["id"] for c in s.camps if not c["linked"] and c["status"]=="ACTIVE"]
+        if not ids:return
+        det={}
+        for i in range(0,len(ids),20):
+            for d in await s.tw.gqlm([("CampaignDetails",{"channelLogin":str(s.tw.uid),"dropID":x}) for x in ids[i:i+20]]):
+                c=(d.get("user") or {}).get("dropCampaign")
+                if c:det[c["id"]]=bool((c.get("self") or {}).get("isAccountConnected"))
+        up=[c for c in s.camps if not c["linked"] and det.get(c["id"])]
+        if not up:return
+        for c in up:
+            c["linked"]=True;s.log("Game mới liên kết: "+c["game"]["name"]+" — "+c["name"]+", chuyển lên nhóm đã liên kết")
+            for d in c["drops"]:
+                if not d["claimed"] and d["claim_id"] and d["req"]>0 and d["cur"]>=d["req"]:await s.claim(c,d)
+        await s.db.set("camps",s.camps);s.reselect=True
     def best(s,gid,info):
         tt=now();ds=[(c,d) for c,_ in info.get(gid,[]) for d in c["drops"] if s.ok(c,d,tt)]
         return max(ds,key=lambda x:x[1]["cur"]/max(x[1]["req"],1)) if ds else None
@@ -167,8 +185,9 @@ class Core:
             s.next_val=t+3600
             if not await s.tw.validate(s.tw.token):raise AuthError("token bị thu hồi")
         if t>=s.next_ref:await s.refresh();s.next_ref=t+s.cfg["refresh_min"]*60;s.reselect=True
+        if t>=s.next_link:s.next_link=t+90;await s.links()
         if s.paused:s.status="Đã tạm dừng";s.ch=s.cur=None;return 30
-        sel,info,npri=await s.order()
+        sel,info,npri,nlinked=await s.order()
         if not sel:s.ch=s.cur=None;s.status="Không có chiến dịch nào cần cày";return 60
         if s.ch and s.ch["game_id"] not in sel:s.ch=None
         if s.reselect or not s.ch:
@@ -256,16 +275,16 @@ async def campaigns():
     return out
 @app.get("/api/queue")
 async def queue():
-    pr,bl=await core.lists();sel,info,npri=await core.order();cur=core.ch["game_id"] if core.ch else None;box={};mine={}
+    pr,bl=await core.lists();sel,info,npri,nlinked=await core.order();cur=core.ch["game_id"] if core.ch else None;box={};mine={}
     for c in core.camps:box.setdefault(c["game"]["id"],c["game"]["box"]);mine.setdefault(c["game"]["id"],[]).append(c)
     def row(gid,name,e=None):
-        cs=mine.get(gid,[]);return {"k":e["k"] if e else None,"id":gid,"name":name,"box":box.get(gid) or(f"https://static-cdn.jtvnw.net/ttv-boxart/{gid}-144x192.jpg" if gid else ""),"campaigns":len(cs),"linked":any(c["linked"] for c in cs),"remaining":max([r for _,r in info.get(gid,[])] or[0]),"end":min(c["end"] for c,_ in info[gid]) if gid in info else None,"rank":sel.index(gid)+1 if gid in sel else None,"mining":gid==cur}
+        cs=mine.get(gid,[]);return {"k":e["k"] if e else None,"id":gid,"name":name,"box":box.get(gid) or(f"https://static-cdn.jtvnw.net/ttv-boxart/{gid}-144x192.jpg" if gid else ""),"campaigns":len(cs),"linked":any(c["linked"] for c in cs),"remaining":max([r for _,r in info.get(gid,[])] or[0]),"end":min(c["end"] for c,_ in info[gid]) if gid in info else None,"rank":sel.index(gid)+1 if gid in sel else None,"mining":gid==cur,"tier":None if gid not in sel else "priority" if sel.index(gid)<npri else "linked" if sel.index(gid)<nlinked else "other"}
     p=[]
     for e in pr:
         gid=next((g for g in box if core.mt(e,g,next(c["game"]["name"] for c in mine[g]))),e["id"] or "")
         p.append(row(gid,next((c["game"]["name"] for c in mine.get(gid,[])),e["name"]),e))
     nm={c["game"]["id"]:c["game"]["name"] for c in core.camps}
-    return {"priority":p,"auto":[row(g,nm[g]) for g in sel[npri:]],"blacklist":bl}
+    return {"priority":p,"auto":[row(g,nm[g]) for g in sel[npri:]],"linked":[row(g,nm[g]) for g in sel[npri:nlinked]],"other":[row(g,nm[g]) for g in sel[nlinked:]],"order":["priority","linked","other"],"blacklist":bl}
 @app.put("/api/queue")
 async def put_queue(b:dict=Body(...)):
     for i,k in enumerate(b.get("keys",[])):await core.db.run("update prio set pos=? where k=?",(i+1,k))

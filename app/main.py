@@ -24,7 +24,6 @@ DEF = {
     "browser_notify": False,
     "refresh_min": 15,
     "auto_update": True,
-    "github_token": "",
 }
 BENCH = 1800  # seconds a channel or game that gives nothing is left alone
 UPDATE_EVERY = 3600
@@ -107,7 +106,7 @@ class Core:
             else:
                 old = s.upd_msg
                 try:
-                    v = await update.check(s.tw.http, s.cfg["github_token"], DATA, image)
+                    v = await update.check(s.tw.http, DATA, image)
                     s.upd_msg = f"Đã cài bản {v}, đang khởi động lại" if v else "Đang dùng bản mới nhất"
                     if v:
                         s.log(s.upd_msg)
@@ -835,7 +834,7 @@ async def put_settings(b: dict = Body(...)):
             core.cfg[k] = v.strip() if isinstance(DEF[k], str) else type(DEF[k])(v)
     core.cfg["refresh_min"] = max(5, core.cfg["refresh_min"])
     await core.db.set("settings", core.cfg)
-    if b.keys() & {"auto_update", "github_token"}:
+    if "auto_update" in b:
         core.upd.set()
     core.changed()
     await core.push()

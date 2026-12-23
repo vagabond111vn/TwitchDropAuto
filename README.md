@@ -16,7 +16,7 @@ Mở http://localhost:7900. Cổng chỉ mở trên máy này vì trang không c
 2. Đẩy lên nhánh `main`.
 
 App kiểm tra mỗi giờ, tải thư mục `app/`, chạy thử rồi tự khởi động lại. Bản không khởi động được sau 3 lần sẽ bị bỏ, app quay về bản trong image.
-Repo private cần GitHub token (fine-grained, chỉ quyền Contents: Read-only) ở trang Cài đặt.
+Repo phải để public thì app mới tải được bản mới.
 Nếu đổi `requirements.txt` hoặc `Dockerfile` thì phải chạy lại lệnh ở trên.
 
 ## Test

@@ -365,7 +365,6 @@ function renderSettings() {
     <fieldset><legend>Cập nhật ứng dụng</legend>
       <p>Phiên bản ${E(S.version)}. <span id="upd">${E(S.update)}</span></p>
       ${sw("auto_update", "Tự cập nhật khi có bản mới", "Kiểm tra mỗi giờ. Bản mới bị lỗi khi khởi động sẽ tự quay về bản cũ.")}
-      ${text("github_token", "GitHub token", "password", "Cần khi repo là private. Tạo fine-grained token, chỉ chọn repo TwitchDropAuto và quyền Contents: Read-only.")}
     </fieldset>
     <fieldset><legend>Tài khoản Twitch</legend>
       ${S.auth?.logged && u ? `<p>Đang đăng nhập bằng <b>${E(u.display)}</b>.</p><button type="button" class="btn" data-a="logout">Đăng xuất</button>` : `<p>Chưa đăng nhập. <a href="#now">Đăng nhập</a></p>`}

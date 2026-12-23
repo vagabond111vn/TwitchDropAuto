@@ -14,8 +14,9 @@ import zipfile
 
 import aiohttp
 
-API = "https://api.github.com/repos/vagabond111vn/TwitchDropAuto"
-BRANCH = "main"
+# Plain downloads of the public repo: the GitHub API allows only 60 anonymous calls per hour and address.
+VERSION_URL = "https://raw.githubusercontent.com/vagabond111vn/TwitchDropAuto/main/app/version.json"
+ZIP_URL = "https://codeload.github.com/vagabond111vn/TwitchDropAuto/zip/refs/heads/main"
 MAX_TRIES = 3  # starts without reaching healthy() before a release is given up
 
 
@@ -117,31 +118,18 @@ def install(blob, data, image, running):
     return version
 
 
-async def _get(http, url, token, accept="application/vnd.github+json"):
-    h = {"Accept": accept, "User-Agent": "DropQueue"}
-    if token:
-        h["Authorization"] = f"Bearer {token}"
-    async with http.get(url, headers=h, timeout=aiohttp.ClientTimeout(total=120)) as r:
-        if r.status == 401:
-            raise UpdateError("GitHub token sai hoặc đã hết hạn")
-        if r.status in (403, 404):
-            raise UpdateError(
-                f"GitHub từ chối ({r.status}): token cần quyền Contents: Read cho repo này"
-                if token
-                else "Repo là private: cần nhập GitHub token quyền Contents: Read"
-            )
+async def _get(http, url):
+    async with http.get(url, timeout=aiohttp.ClientTimeout(total=120)) as r:
         if r.status != 200:
-            raise UpdateError(f"GitHub trả lỗi {r.status}")
+            raise UpdateError(f"Không tải được bản mới, GitHub trả lỗi {r.status}")
         return await r.read()
 
 
-async def check(http, token, data, image):
+async def check(http, data, image):
     """Install a newer release if there is one. Returns its version, or None when up to date."""
-    raw = await _get(http, f"{API}/contents/app/version.json?ref={BRANCH}", token, "application/vnd.github.raw+json")
-    latest = json.loads(raw)["version"]
+    latest = json.loads(await _get(http, VERSION_URL))["version"]
     if vparse(latest) <= vparse(VERSION):
         return None
     if failed(data, latest):
         raise UpdateError(f"Bản {latest} đã chạy lỗi nên được bỏ qua, đang chờ bản mới hơn")
-    blob = await _get(http, f"{API}/zipball/{BRANCH}", token)
-    return await asyncio.to_thread(install, blob, data, image, VERSION)
+    return await asyncio.to_thread(install, await _get(http, ZIP_URL), data, image, VERSION)

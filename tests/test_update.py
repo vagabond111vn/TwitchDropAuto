@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 from app import update as u
@@ -20,7 +21,7 @@ def package(version="2.0.0", main="x = 1\n", req=REQ, extra=None):
     return buf.getvalue()
 
 
-class UpdateTest(unittest.TestCase):
+class Folders(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -37,6 +38,8 @@ class UpdateTest(unittest.TestCase):
     def install(self, **k):
         return u.install(package(**k), self.data, self.image, "1.9.0")
 
+
+class UpdateTest(Folders):
     def test_versions_compare_as_numbers(self):
         self.assertGreater(u.vparse("1.10.0"), u.vparse("1.9.9"))
 
@@ -82,6 +85,43 @@ class UpdateTest(unittest.TestCase):
 
     def test_paths_outside_the_app_folder_are_rejected(self):
         self.assertRejected(extra={"app/../../evil.py": "x"})
+
+
+class FakeGitHub:
+    """Serves the files GitHub offers without its rate-limited API."""
+
+    def __init__(self, version, status=200):
+        self.version, self.status = version, status
+
+    def get(self, url, **k):
+        host = url.split("/")[2]
+        body = {
+            "raw.githubusercontent.com": json.dumps({"version": self.version}).encode(),
+            "codeload.github.com": package(version=self.version),
+        }[host]
+        r = mock.AsyncMock(status=self.status)
+        r.read.return_value = body
+        r.__aenter__.return_value = r
+        return r
+
+
+class CheckTest(Folders, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(u, "VERSION", "1.9.0")
+        p.start()
+        self.addCleanup(p.stop)
+
+    async def test_newer_release_is_installed(self):
+        self.assertEqual(await u.check(FakeGitHub("2.0.0"), self.data, self.image), "2.0.0")
+        self.assertEqual(u.pick_root(self.data, self.image), self.current)
+
+    async def test_same_release_is_left_alone(self):
+        self.assertIsNone(await u.check(FakeGitHub("1.9.0"), self.data, self.image))
+
+    async def test_github_failure_is_reported(self):
+        with self.assertRaisesRegex(u.UpdateError, "503"):
+            await u.check(FakeGitHub("2.0.0", 503), self.data, self.image)
 
 
 if __name__ == "__main__":

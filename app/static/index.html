@@ -1,16 +1,86 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DropQueue</title><link rel="stylesheet" href="/static/style.css"></head><body>
-<header class="top"><div class="brand"><span class="logo">◆</span>DropQueue</div>
-<div class="now" id="now"></div>
-<div class="acts"><button id="btnPause" class="btn"></button><button id="btnRefresh" class="btn ghost">Làm mới</button><div id="acct" class="acct"></div></div></header>
-<nav class="tabs" id="tabs"><button data-t="overview" class="on">Tổng quan</button><button data-t="campaigns">Chiến dịch</button><button data-t="blacklist">Đã chặn</button><button data-t="history">Lịch sử nhận</button><button data-t="settings">Cài đặt</button><button data-t="logs">Nhật ký</button></nav>
-<main>
-<section id="login" class="card login hide"></section>
-<section data-p="overview" class="pane grid-ov"><div class="card"><div class="ch"><h2>Danh sách game ưu tiên</h2><span class="muted">Có chiến dịch là chạy ngay, theo đúng thứ tự. Kéo thả hoặc dùng ↑ ↓.</span></div><form id="addp" class="addp"><input id="pname" list="gl" placeholder="Gõ tên game, vd: Path of Exile 2" autocomplete="off"><datalist id="gl"></datalist><button class="btn">Thêm</button></form><ul id="queue" class="queue"></ul><div class="ch" style="margin-top:22px"><h2>Tự động chạy tiếp theo</h2><span class="muted">Thứ tự: game ưu tiên → game đã liên kết → game chưa liên kết. Trong mỗi nhóm, hết hạn sớm nhất chạy trước. Game mới liên kết được chuyển lên nhóm đã liên kết trong vòng 90 giây.</span></div><ul id="auto" class="queue"></ul></div>
-<div class="card side"><div class="ch"><h2>Chi tiết chiến dịch</h2></div><div id="cdet"></div></div></section>
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>DropQueue</title>
+  <link rel="stylesheet" href="/static/style.css?v={version}">
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><path d="M4 12v8h16v-8M3 8h18v4H3zM12 8v12M12 8S10.500 3.500 8 4s-1 4 4 4c5 0 6.500-3.500 4-4s-4 4-4 4"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></symbol>
+    <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></symbol>
+  </svg>
 
-<section data-p="campaigns" class="pane hide"><div class="card"><div class="ch"><h2>Chiến dịch đang mở</h2><div class="filters"><input id="q" placeholder="Tìm game hoặc chiến dịch…"><select id="flt"><option value="">Tất cả</option><option value="active">Không bị chặn</option><option value="priority">Ưu tiên</option><option value="blocked">Đã chặn</option><option value="linked">Đã liên kết</option><option value="unlinked">Chưa liên kết</option></select></div></div><div class="muted tip">Bấm vào một chiến dịch để xem danh sách vật phẩm.</div><div id="camps" class="camps"></div></div></section>
-<section data-p="blacklist" class="pane hide"><div class="card"><div class="ch"><h2>Game đã chặn (không bao giờ tự cày)</h2><form id="addb" class="addp"><input id="bname" placeholder="Gõ tên game cần chặn" autocomplete="off"><button class="btn ghost">Chặn</button></form></div><ul id="bl" class="queue"></ul></div></section>
-<section data-p="history" class="pane hide"><div class="card"><div class="ch"><h2>Lịch sử đã nhận</h2></div><table class="tbl"><thead><tr><th></th><th>Vật phẩm</th><th>Game</th><th>Chiến dịch</th><th>Thời gian nhận</th></tr></thead><tbody id="hist"></tbody></table></div></section>
-<section data-p="settings" class="pane hide"><div class="grid2"><div class="card"><div class="ch"><h2>Cày Drops</h2></div><div id="setMine"></div></div><div class="card"><div class="ch"><h2>Thông báo</h2></div><div id="setNotify"></div></div><div class="card"><div class="ch"><h2>Nâng cao</h2></div><label class="fld">Dán OAuth token thủ công (khi không dùng được mã thiết bị)<input id="tok" type="password" placeholder="token"></label><button id="btnTok" class="btn">Dùng token</button></div></div></section>
-<section data-p="logs" class="pane hide"><div class="card"><div class="ch"><h2>Nhật ký hoạt động</h2></div><div id="logFull" class="logs tall"></div></div></section>
-</main><div id="toast" class="toast"></div><script src="/static/app.js"></script></body></html>
+  <nav class="nav" aria-label="Mục chính">
+    <strong class="brand">DropQueue</strong>
+    <a href="#now"><svg><use href="#i-play"/></svg>Đang cày</a>
+    <a href="#games"><svg><use href="#i-list"/></svg>Game</a>
+    <a href="#history"><svg><use href="#i-gift"/></svg>Đã nhận</a>
+    <a href="#logs"><svg><use href="#i-log"/></svg>Nhật ký</a>
+    <a href="#settings"><svg><use href="#i-set"/></svg>Cài đặt</a>
+    <p id="conn" class="conn" role="status"></p>
+  </nav>
+
+  <main>
+    <section data-p="now">
+      <div id="login" hidden></div>
+      <div id="live"></div>
+      <div class="cols">
+        <div><h2>Tiếp theo</h2><div id="next"></div></div>
+        <div>
+          <div id="todo"></div>
+          <h2>Vừa nhận</h2><div id="recent"></div>
+        </div>
+      </div>
+    </section>
+
+    <section data-p="games" hidden>
+      <header class="head">
+        <h1>Game</h1>
+        <button type="button" class="btn" data-a="refresh">Tải lại chiến dịch</button>
+      </header>
+      <label class="search" for="q">Tìm game, hoặc gõ tên game mới để thêm
+        <input id="q" type="search" autocomplete="off" placeholder="Ví dụ: Path of Exile 2">
+      </label>
+      <div id="tabs" class="tabs" role="group" aria-label="Lọc game"></div>
+      <p id="hint" class="mute"></p>
+      <div id="add"></div>
+      <ul id="gameList" class="games"></ul>
+      <div id="bulk" class="bulk" hidden></div>
+    </section>
+
+    <section data-p="history" hidden>
+      <h1>Đã nhận</h1>
+      <label class="search" for="hq">Tìm phần thưởng hoặc game
+        <input id="hq" type="search" autocomplete="off">
+      </label>
+      <div id="hist"></div>
+    </section>
+
+    <section data-p="logs" hidden>
+      <header class="head">
+        <h1>Nhật ký</h1>
+        <label class="check"><input id="warnOnly" type="checkbox"> Chỉ hiện cảnh báo và lỗi</label>
+      </header>
+      <div id="logList"></div>
+    </section>
+
+    <section data-p="settings" hidden>
+      <h1>Cài đặt</h1>
+      <form id="setForm"></form>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="/static/app.js?v={version}"></script>
+</body>
+</html>

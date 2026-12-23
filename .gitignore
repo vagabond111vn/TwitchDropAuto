@@ -5,7 +5,6 @@ data/
 *.sqlite3
 .env
 .env.*
-!.env.example
 *.log
 logs/
 backup*/

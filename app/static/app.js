@@ -16,7 +16,7 @@ let CFG = {};
 let filter = "farm";
 let loaded = false;
 let dragging = null;
-const open = new Set();
+let shown = null; // key of the game in the popup
 const picked = new Set();
 
 // ---------- formatting
@@ -103,13 +103,21 @@ function stateOf(g) {
   if (g.mining) return ["run", S.paused ? "Tạm dừng" : "Đang cày"];
   if (g.rank) return ["", `Lượt thứ ${g.rank}`];
   if (!g.camps.length) return ["off", "Chưa có chiến dịch"];
-  if (g.waiting.length) return ["act", "Chờ liên kết để nhận"];
+  if (g.waiting.length) return ["act", "Chờ bạn liên kết"];
   if (g.done) return ["ok", "Đã nhận hết"];
   if (g.camps.every((c) => c.status === "UPCOMING")) return ["off", `Mở lúc ${at(dateTime, g.camps[0].start)}`];
   if (!g.linked && CFG.linked_only) return ["off", "Bỏ qua vì chưa liên kết"];
   if (g.camps.some((c) => c.no_time)) return ["off", "Không đủ thời gian"];
   return ["off", g.camps.some((c) => c.drops.some((d) => d.req)) ? "Đã xem đủ phút" : "Không tính theo phút"];
 }
+
+// Says at a glance whether rewards of this game or campaign can reach the user.
+const linkTag = (linked) =>
+  linked === undefined ? "" : `<span class="tag ${linked ? "ok" : "act"}">${icon(linked ? "link" : "unlink")}${linked ? "Đã liên kết" : "Chưa liên kết"}</span>`;
+const gameTag = (g) => linkTag(g.camps.length ? g.linked : undefined);
+const nameButton = (g, extra) =>
+  `<button type="button" class="name" data-a="open" data-key="${E(g.key)}" data-f="o${E(g.key)}" aria-haspopup="dialog" ${g.camps.length ? "" : "disabled"}>
+    ${art(g.box)}<span><b>${E(g.name)}</b><span class="mute">${extra}</span></span></button>`;
 
 // ---------- page: now
 function renderLogin() {
@@ -168,6 +176,7 @@ function renderLive() {
       }
       <p class="mute">Đang xem <a href="https://twitch.tv/${E(c.login)}" target="_blank" rel="noopener">${E(c.name)}</a>, ${c.viewers?.toLocaleString("vi-VN")} người xem</p>
       <div class="row">${pause}
+        <button type="button" class="btn" data-a="open" data-key="${E(g.id)}" data-f="openNow">Xem đồ có thể nhận</button>
         <button type="button" class="btn" data-a="skip" data-f="skip">Đổi kênh khác</button>
         <button type="button" class="btn" data-a="block" data-key="${E(g.id)}" data-f="blockNow">Chặn game này</button></div>
     </div></div>`,
@@ -178,11 +187,10 @@ function renderNow() {
   renderLogin();
   renderLive();
   const next = G.filter((g) => g.rank && !g.mining && !g.black).slice(0, 6);
-  const why = (g) => (g.prio ? "ưu tiên" : g.linked ? "đã liên kết" : "chưa liên kết");
   put(
     $("#next"),
     next.length
-      ? `<ol class="mini">${next.map((g) => `<li>${art(g.box)}<div><b>${E(g.name)}</b><span class="mute">Cần xem ${mins(g.need)}, ${left(g.end)}, ${why(g)}</span></div></li>`).join("")}</ol>
+      ? `<ol class="mini">${next.map((g) => `<li>${nameButton(g, `Cần xem ${mins(g.need)}, ${left(g.end)}${g.prio ? ", ưu tiên" : ""}`)}${gameTag(g)}</li>`).join("")}</ol>
          <p><a href="#games">Sắp xếp và quản lý game</a></p>`
       : `<p class="mute">${loaded ? "Không còn game nào khác cần cày." : "Đang tải…"}</p>`,
   );
@@ -194,7 +202,7 @@ function renderNow() {
          <p>Đã xem đủ phút nhưng Twitch chưa trao thưởng vì game chưa được liên kết.</p>
          <ul class="mini">${todo
            .map(
-             (g) => `<li>${art(g.box)}<div><b>${E(g.name)}</b><span>${g.waiting.length} phần thưởng, ${left(g.waiting[0].camp.end)}</span></div>
+             (g) => `<li>${nameButton(g, `${g.waiting.length} món chờ nhận, ${left(g.waiting[0].camp.end)}`)}
              ${g.link ? `<a class="btn" href="${E(g.link)}" target="_blank" rel="noopener">Liên kết ${icon("out")}</a>` : ""}</li>`,
            )
            .join("")}</ul></div>`
@@ -212,19 +220,20 @@ function renderNow() {
 const FILTERS = {
   farm: ["Sẽ cày", (g) => (g.rank || g.mining) && !g.black, "Cày từ trên xuống: game ưu tiên, rồi game đã liên kết, rồi game chưa liên kết. Trong hai nhóm sau, chiến dịch hết hạn sớm chạy trước."],
   prio: ["Ưu tiên", (g) => g.prio, "Kéo hoặc dùng nút mũi tên để đổi thứ tự. Game chưa có chiến dịch sẽ tự chạy khi có."],
-  wait: ["Chờ liên kết", (g) => g.waiting.length && !g.black, "Đã xem đủ phút. Liên kết tài khoản game là app tự nhận thưởng."],
+  wait: ["Chờ nhận", (g) => g.waiting.length && !g.black, "Đã xem đủ phút. Bấm vào game để xem đồ và liên kết tài khoản, app sẽ tự nhận thưởng."],
+  linked: ["Đã liên kết", (g) => g.camps.length && g.linked && !g.black, "Xem đủ phút là app tự nhận thưởng."],
+  unlinked: ["Chưa liên kết", (g) => g.camps.length && !g.linked && !g.black, "Vẫn tích được phút, nhưng chỉ nhận được thưởng sau khi bạn liên kết tài khoản game."],
   black: ["Đã chặn", (g) => g.black, "App không bao giờ cày các game này."],
   all: ["Tất cả", () => true, "Mọi game đang có chiến dịch, cùng game bạn đã ưu tiên hoặc chặn."],
 };
 
-function dropRow(d) {
-  const state = d.claimed ? ["ok", "Đã nhận"] : !d.req ? ["off", "Không tính theo phút"] : d.cur >= d.req ? ["act", "Đủ phút, chờ nhận"] : ["", `${d.cur} / ${d.req} phút`];
+function dropRow(d, c) {
+  const state = d.claimed ? ["ok", "Đã nhận"] : !d.req ? ["off", "Không tính theo phút"] : d.cur >= d.req ? ["act", c.linked ? "Đủ phút, đang nhận" : "Đủ phút, chờ liên kết"] : ["", `${d.cur} / ${d.req} phút`];
   return `<li><img src="${E(d.image)}" alt="" loading="lazy"><span>${E(reward(d))}</span><span class="st ${state[0]}">${state[1]}</span></li>`;
 }
 
 function gameRow(g) {
   const [cls, text] = stateOf(g);
-  const isOpen = open.has(g.key);
   const k = E(g.key);
   const sort = filter === "prio";
   const btn = (a, label) => `<button type="button" class="btn" data-a="${a}" data-key="${k}" data-f="${a + k}">${label}</button>`;
@@ -232,29 +241,41 @@ function gameRow(g) {
     `<button type="button" class="btn ico" data-a="move" data-dir="${dir}" data-key="${k}" data-f="${dir + k}" aria-label="${label} ${E(g.name)}" ${off ? "disabled" : ""}>${icon(dir < 0 ? "up" : "down")}</button>`;
   const facts = [
     g.camps.length > 1 && `${g.camps.length} chiến dịch`,
-    g.camps.length && !g.linked && "chưa liên kết",
+    g.waiting.length && `${g.waiting.length} món chờ nhận`,
     g.need && `cần xem ${mins(g.need)}`,
     g.end && left(g.end),
   ].filter(Boolean);
   return `<li class="game ${g.mining ? "on" : ""}" data-key="${k}" ${sort ? 'draggable="true"' : ""}>
     ${sort ? `<span class="grip">${icon("grip")}</span>` : ""}
     <input type="checkbox" data-a="pick" data-key="${k}" data-f="p${k}" aria-label="Chọn ${E(g.name)}" ${picked.has(g.key) ? "checked" : ""}>
-    <button type="button" class="name" data-a="open" data-key="${k}" data-f="o${k}" aria-expanded="${isOpen}" ${g.camps.length ? "" : "disabled"}>
-      ${art(g.box)}<span><b>${E(g.name)}</b><span class="mute">${facts.join(", ")}</span></span></button>
+    ${nameButton(g, facts.join(", "))}
+    <span class="tagcell">${gameTag(g)}</span>
     <span class="st ${cls}">${text}</span>
     <span class="acts">${sort ? arrow(-1, "Đưa lên", !g.pos) + arrow(1, "Đưa xuống", g.pos === Q.priority.length - 1) : ""}
-      ${g.black ? btn("unblock", "Gỡ chặn") : (g.prio ? btn("unprio", "Bỏ ưu tiên") : btn("prio", "Ưu tiên")) + btn("block", "Chặn")}</span>
-    ${
-      isOpen
-        ? `<div class="detail">${g.camps
-            .map(
-              (c) => `<h3>${E(c.name)}</h3><p class="mute">${at(dateTime, c.start)} đến ${at(dateTime, c.end)}${c.acl ? `, chỉ tính trên ${c.acl} kênh chỉ định` : ""}
-              ${!c.linked && webLink(c.link_url) ? `<a href="${E(c.link_url)}" target="_blank" rel="noopener">Liên kết tài khoản</a>` : ""}</p>
-              <ul class="drops">${[...c.drops].sort((a, b) => !a.req - !b.req || a.req - b.req).map(dropRow).join("")}</ul>`,
-            )
-            .join("")}</div>`
-        : ""
-    }</li>`;
+      ${g.black ? btn("unblock", "Gỡ chặn") : (g.prio ? btn("unprio", "Bỏ ưu tiên") : btn("prio", "Ưu tiên")) + btn("block", "Chặn")}</span></li>`;
+}
+
+// ---------- popup: rewards of one game
+function renderPop() {
+  const pop = $("#pop");
+  const g = byKey(shown);
+  if (!g?.camps.length) return pop.close();
+  put(
+    pop,
+    `<header>${art(g.box)}<h2 id="popTitle">${E(g.name)}</h2>
+      <button type="button" class="btn ico" data-a="closePop" data-f="x" aria-label="Đóng">${icon("x")}</button></header>
+     ${g.camps
+       .map((c) => {
+         const url = !c.linked && webLink(c.link_url);
+         const todo = c.drops.filter((d) => !d.claimed).length;
+         return `<section><h3>${E(c.name)}</h3>
+           <p class="mute">${c.status === "UPCOMING" ? `mở lúc ${at(dateTime, c.start)}` : left(c.end)} (${at(dateTime, c.end)})${c.acl ? `, chỉ tính trên ${c.acl} kênh chỉ định` : ""}</p>
+           <div class="row">${linkTag(c.linked)}${url ? `<a class="btn main" href="${E(url)}" target="_blank" rel="noopener" data-f="l${E(c.id)}">Liên kết tài khoản ${icon("out")}</a>` : ""}</div>
+           <p>${todo ? `Còn ${todo} / ${c.drops.length} món có thể nhận` : "Đã nhận hết"}</p>
+           <ul class="drops">${[...c.drops].sort((a, b) => a.claimed - b.claimed || !a.req - !b.req || a.req - b.req).map((d) => dropRow(d, c)).join("")}</ul></section>`;
+       })
+       .join("")}`,
+  );
 }
 
 function renderGames() {
@@ -382,6 +403,7 @@ function render() {
   if (p === "games") renderGames();
   if (p === "history") renderHistory();
   if (p === "logs") renderLogs();
+  if ($("#pop").open) renderPop();
 }
 
 async function route() {
@@ -511,9 +533,12 @@ const ACTIONS = {
     renderGames();
   },
   open: (b) => {
-    open.delete(b.dataset.key) || open.add(b.dataset.key);
-    renderGames();
+    shown = b.dataset.key;
+    renderPop();
+    $("#pop").showModal();
+    $("#pop").scrollTop = 0;
   },
+  closePop: () => $("#pop").close(),
   pick: (b) => {
     picked.delete(b.dataset.key) || picked.add(b.dataset.key);
     renderGames();
@@ -570,6 +595,7 @@ document.addEventListener("keydown", (e) => {
   if (e.target.id === "tok") $('[data-a="token"]').click();
   if (e.target.id === "q") $('[data-a="addPrio"]')?.focus();
 });
+$("#pop").addEventListener("click", (e) => e.target.id === "pop" && e.target.close()); // click outside the box
 $("#q").addEventListener("input", renderGames);
 $("#hq").addEventListener("input", renderHistory);
 $("#warnOnly").addEventListener("change", renderLogs);
